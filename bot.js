@@ -1024,7 +1024,11 @@ function loadPreservedMeta() {
 }
 
 function paperMeta(state) {
-  const preserved = state.meta?.endsAt ? state.meta : loadPreservedMeta();
+  const fromCfg = loadPreservedMeta();
+  let preserved = state.meta?.endsAt ? state.meta : fromCfg;
+  // "Lanjutkan" (Mini App, paper-runs.continueRun) extends the window in config.json only; state.json still held the old end, so the bot
+  // ended again at once (ENDED written, pm2 stopped sol-lp-paper). A LATER end in config.json wins; config.json never shortens the window.
+  if (preserved?.endsAt && fromCfg?.endsAt && Date.parse(fromCfg.endsAt) > Date.parse(preserved.endsAt)) preserved = { ...preserved, endsAt: fromCfg.endsAt, endsWib: fromCfg.endsWib };
   const variantNote = {
     maxPositions: CFG.MAX_POSITIONS,
     variants: VARIANTS.map((v) => ({ id: v.id, n: v.n, reshape: v.reshape, compound: v.compound })),
