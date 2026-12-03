@@ -45,6 +45,7 @@ async function jupTokenPrefetch(mints) {
 const telegram = require('./telegram-notify');
 const paperCap = require('./paper-capital');
 const paperSettings = require('./paper-settings');
+const dryRunResume = require('./dry-run-resume');   // Live OFF button -> dry run back ON when live exits flat
 const antiPvp = require('./anti-pvp');
 const feeTurnover = require('./fee-turnover');   // skip small overheated pools (24h fees / TVL)
 const jup = require('./jupiter-config');   // optional JUPITER_API_KEY -> api.jup.ag (own rate limit); keyless -> lite-api (shared, many 429)
@@ -2848,7 +2849,9 @@ async function liveCycle(state) {
   }
   saveState(state, path.join(DIR, 'state.json'));
   if (state.positions.length) await writeLiveStatusPointer(state, { live: lives[0], lives });
-  if (stop) { if (state.positions.length) return false; log('STOP file present, no position -> exiting'); await writeLiveStatusPointer(state); return true; }   // exit only when flat
+  if (stop) { if (state.positions.length) return false; log('STOP file present, no position -> exiting'); await writeLiveStatusPointer(state);   // exit only when flat
+    if (dryRunResume.pending(PAPER_DIR)) { try { const r = dryRunResume.resume(PAPER_DIR, { settings: paperSettings, restartFn: paperSettings.defaultRestartFn, who: 'live-exit', log }); notifyTg(r.ok ? '🟢 Live OFF selesai (semua posisi live tertutup). Dry run menyala lagi.' : '⚠️ Live OFF selesai, tapi dry run gagal dinyalakan lagi. Buka Mini App lalu tekan DRY RUN, atau jalankan: pm2 start sol-lp-paper'); } catch (e) { log('dry run resume gagal: ' + e.message); } }
+    return true; }
   if (noNew) {
     log('NO_NEW present: not opening a new live position (existing holds would still be managed)');
     await writeLiveStatusPointer(state, { noNew: true });

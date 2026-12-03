@@ -16,6 +16,7 @@ const commands=require('../paper-commands');
 const screenRefresh=require('../paper-screen-refresh');
 const walletStore = require('../wallet-store');
 const liveControl = require('../live-control');
+const dryRunResume = require('../dry-run-resume');   // Live OFF -> dry run back ON
 const tokenRent = require('../token-rent');
 const onchainView = require('./onchain-view');
 const liveView = require('./live-view');   // LIVE views in the capital asset (SOL first) + lives paired with the open positions
@@ -672,6 +673,8 @@ function createApp(opts = {}) {
         return send(res, 200, { ...result, csrf: csrf.issue(gate.userId) });
       }
       if (pathname === '/api/resume') {
+        if (!liveControl.isStopPresent(stopPath)) return send(res, 409, { ok: false, error: 'Live masih ON: matikan live dulu (tombol DRY RUN), dry run menyala sendiri setelah live selesai', csrf: csrf.issue(gate.userId) });
+        dryRunResume.clear(paperDir);
         const result = settings.resumeDryRun(paperDir, meta, {
           restartFn: opts.restartFn || ((opts.skipPm2) ? (() => ({ ok: true, skipped: 'test' })) : settings.defaultRestartFn),
         });
@@ -844,12 +847,16 @@ function createApp(opts = {}) {
         }
         liveControl.writeStop(stopPath);
         try { liveTest.clear(sessionRoot); } catch { /* none */ }
+        // Dry run back ON after Live OFF: marker for the live bot (resumes when it exits flat); if live is not running, resume now.
+        try { dryRunResume.request(paperDir, { by: gate.userId }); } catch { /* ignore */ }
         // The live bot sees STOP within seconds, closes every position itself and exits with code 0 when flat (pm2 stop_exit_codes keeps it stopped).
         // The process is NOT killed here: killing it would leave positions open on chain with nobody managing them.
         let running = false; try { running = !!(opts.liveStatusFn || liveControl.pm2LiveStatus)().running; } catch { running = false; }
-        audit(`uid=${gate.userId} action=live-stop-close-all liveRunning=${running} (STOP written; the bot closes positions and exits by itself)`);
+        let dryRunResumed = false;
+        if (!running) { try { dryRunResumed = dryRunResume.resume(paperDir, { settings, restartFn: opts.restartFn || (opts.skipPm2 ? (() => ({ ok: true, skipped: 'test' })) : settings.defaultRestartFn), who: 'live-off:' + gate.userId }).ok; } catch { dryRunResumed = false; } }
+        audit(`uid=${gate.userId} action=live-stop-close-all liveRunning=${running} dryRunResumed=${dryRunResumed} (STOP written; the bot closes positions and exits by itself; dry run resumes ${running ? 'when live exits flat' : 'now'})`);
         notify('live-stop', { mode, stopped: !running, closing: running }).catch(() => {});
-        return send(res, 200, { ok: true, mode, stopPresent: true, closing: running, stopped: !running, csrf: csrf.issue(gate.userId) });
+        return send(res, 200, { ok: true, mode, stopPresent: true, closing: running, stopped: !running, dryRunResumed, dryRunResumeOnExit: running, csrf: csrf.issue(gate.userId) });
       }
     } catch (e) {
       if (e && (e.code === 'LIVE_STOP_FORBIDDEN' || e.code === 'TEST_STOP_GUARD')) {

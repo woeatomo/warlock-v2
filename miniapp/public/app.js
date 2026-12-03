@@ -1160,13 +1160,22 @@
 
   // The two big buttons at the top of Wallet > Live: LIVE runs the same confirmed Live ON flow, DRY RUN turns live off (same confirmation as Live OFF).
   $('mode-live')?.addEventListener('click', () => { if (state.liveRunning) { showBanner('Live sedang ON.'); return; } $('btn-arm').click(); });
-  $('mode-dry')?.addEventListener('click', () => { if (!state.liveRunning) { showBanner('Mode sekarang sudah DRY RUN.'); return; } $('btn-stop-close').click(); });
+  $('mode-dry')?.addEventListener('click', async () => {
+    if (state.liveRunning) { $('btn-stop-close').click(); return; }
+    if (!state.paused) { showBanner('Mode sekarang sudah DRY RUN.'); return; }
+    // Live is off but the dry run is still paused (e.g. stopped after Live OFF): turn the dry run back on.
+    if (!window.confirm('Live sudah OFF tapi dry run masih berhenti. Nyalakan dry run lagi?')) return;
+    const { status, json } = await api('POST', '/api/resume', {});
+    if (status !== 200 || !json.ok) { showBanner('Gagal menyalakan dry run: ' + (json.error || status), true); return; }
+    showBanner(json.restarted ? 'Dry run menyala lagi.' : 'paper/STOP dihapus, tapi pm2 gagal start sol-lp-paper' + (json.restartError ? ' (' + json.restartError + ')' : '') + '. Jalankan di VPS: pm2 start sol-lp-paper', !json.restarted);
+    await refresh();
+  });
 
   $('btn-stop-close').onclick = async () => {
     if (!window.confirm('Matikan live? Posisi live ditutup (jika ada) dan proses live dihentikan.')) return;
     const { status, json } = await api('POST', '/api/live/stop', { mode: 'closeAll' });
     if (status !== 200 || !json.ok) { showBanner('Stop gagal: ' + (json.error || json.reason || status), true); return; }
-    showBanner(json.closing ? 'Live OFF diminta: bot menutup semua posisi lalu berhenti sendiri (beberapa detik sampai menit). Jangan matikan proses secara manual.' : 'Live OFF. Proses live tidak berjalan.');
+    showBanner(json.closing ? 'Live OFF diminta: bot menutup semua posisi lalu berhenti sendiri (beberapa detik sampai menit), lalu dry run menyala lagi otomatis. Jangan matikan proses secara manual.' : json.dryRunResumed ? 'Live OFF. Dry run menyala lagi.' : 'Live OFF. Proses live tidak berjalan; dry run belum menyala, tekan DRY RUN sekali lagi.');
     await refresh();
   };
 

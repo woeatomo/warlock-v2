@@ -324,7 +324,14 @@ async function runHttpTests() {
 
     await wait(450);
     const csrf7 = (await httpReq(port, 'GET', '/api/settings', null, { 'X-Telegram-Init-Data': signed(TUAN) })).json.csrf;
-    const resume = await httpReq(port, 'POST', '/api/resume', { initData: signed(TUAN), csrf: csrf7 });
+    // Resume is refused while live is ON (its STOP lock missing); with live locked (normal dry run) it starts the paper bot.
+    const liveOn = await httpReq(port, 'POST', '/api/resume', { initData: signed(TUAN), csrf: csrf7 });
+    assert.strictEqual(liveOn.status, 409, liveOn.raw);
+    assert.strictEqual(s.isPaused(dir), true);
+    fs.writeFileSync(path.join(dir, 'LIVE_STOP_TEST'), 'locked\n');
+    await wait(450);
+    const csrf8 = liveOn.json.csrf;
+    const resume = await httpReq(port, 'POST', '/api/resume', { initData: signed(TUAN), csrf: csrf8 });
     assert.strictEqual(resume.status, 200, resume.raw);
     assert.strictEqual(s.isPaused(dir), false);
     assert.ok(notes.includes('restart'));
